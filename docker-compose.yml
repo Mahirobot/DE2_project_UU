@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+
+  # Pulsar standalone broker
+  pulsar:
+    image: apachepulsar/pulsar:2.9.4
+    command: bin/pulsar standalone
+    ports:
+      - "6650:6650"
+      - "8080:8080"
+
+  # Postgres with automatic schema initialization
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: github
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: github_analytics
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"  
+
+  # Ingestion service: streams GitHub → Pulsar
+  ingest:
+    build:
+      context: ./ingest
+      dockerfile: Dockerfile
+    environment:
+      GITHUB_TOKEN: ADD_TOKEN_HERE
+      PULSAR_SERVICE_URL: pulsar://pulsar:6650
+    depends_on:
+      - pulsar
+
+  # Analytics service: consumes Pulsar → enriches → writes Postgres
+  analytics:
+    build:
+      context: ./analytics
+      dockerfile: Dockerfile
+    environment:
+      GITHUB_TOKEN: ADD_TOKEN_HERE
+      PULSAR_SERVICE_URL: pulsar://pulsar:6650
+      DB_HOST: postgres
+      DB_NAME: github_analytics
+      DB_USER: github
+      DB_PASS: secret
+      DB_PORT: 5432                             
+    depends_on:
+      - pulsar
+      - postgres
+    volumes:
+      - ./analytics:/app
